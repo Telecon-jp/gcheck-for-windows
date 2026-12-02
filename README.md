@@ -44,8 +44,8 @@ gcheck 用一个可验证的判据回答：**Google 到底把这条出口当成�
 ### 网页版（推荐）
 
 ```bash
-git clone https://github.com/<your-name>/gcheck.git
-cd gcheck
+git clone https://github.com/Telecon-jp/gcheck-app.git
+cd gcheck-app
 ```
 
 双击 `start.cmd`，浏览器会自动打开 `http://127.0.0.1:7888`。

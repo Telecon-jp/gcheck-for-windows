@@ -22,6 +22,14 @@
   "engines": {
     "node": ">=18"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Telecon-jp/gcheck-app.git"
+  },
+  "homepage": "https://github.com/Telecon-jp/gcheck-app#readme",
+  "bugs": {
+    "url": "https://github.com/Telecon-jp/gcheck-app/issues"
+  },
   "keywords": [
     "gemini",
     "google",
