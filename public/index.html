@@ -64,6 +64,20 @@
       <h2><span class="step">3</span>遍历分组节点 <span class="tag">可选</span></h2>
       <button class="ghost" id="btnSweep">开始遍历</button>
     </div>
+
+    <div class="callout">
+      <div class="callout-main">
+        <b>⚠️ 仅适用于 Clash 系客户端</b>
+        <span>这一步通过 Clash 控制接口（<code>GET /proxies</code>、<code>PUT /proxies/&lt;组名&gt;</code>）切换节点，只有提供该接口的客户端能用。</span>
+      </div>
+      <div class="callout-grid">
+        <div><span class="cb ok">✓ 支持</span> Clash for Windows、Clash Verge (Rev)、Mihomo / Mihomo Party、FlClash、ClashX、OpenClash、sing-box（需开启 <code>clash_api</code>）</div>
+        <div><span class="cb no">✗ 不支持</span> V2RayN / Xray、Shadowsocks、Shadowrocket、Quantumult X、Surge，以及所有没开控制接口的客户端</div>
+      </div>
+      <div class="callout-foot">
+        用的是其它客户端？<b>上面的「检测代理」和「批量检测」不挑客户端</b>——在客户端里手动切换节点，回到这里点一次检测即可，判定结论完全一致。
+      </div>
+    </div>
     <div class="grid3">
       <div class="row"><label>控制地址</label><input id="clashBase" value="http://127.0.0.1:9090"></div>
       <div class="row"><label>分组</label><select id="clashGroup"><option value="">先点「读取分组」</option></select></div>
@@ -87,7 +101,10 @@
 
   <section class="summary" id="summary" hidden>
     <div class="sum-left"><span id="sumText"></span></div>
-    <button class="ghost small" id="btnCsv">导出 CSV</button>
+    <div class="sum-right">
+      <button class="ghost small" id="btnCsv">导出 CSV</button>
+      <button class="ghost small danger" id="btnClear">清空记录</button>
+    </div>
   </section>
 
   <section id="results"></section>

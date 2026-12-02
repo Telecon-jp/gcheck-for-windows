@@ -259,3 +259,40 @@ textarea:focus { outline: none; border-color: #3b6ea8; }
 .brand h1 .forwin { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 7px; vertical-align: middle; letter-spacing: 0; }
 
 [hidden] { display: none !important; }
+
+/* ---------- 适用客户端说明（遍历模式） ---------- */
+.callout {
+  margin: 4px 0 16px;
+  padding: 14px 16px;
+  border: 1px solid #4a3a12;
+  border-left: 3px solid var(--amber);
+  background: #1a150a;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--muted);
+}
+.callout-main b { color: var(--amber); }
+.callout-main span { display: block; margin-top: 4px; }
+.callout-grid { display: grid; gap: 6px; margin-top: 10px; font-size: 12px; }
+.callout-grid code, .callout code { font-size: 11px; padding: 1px 5px; background: #0b0f14; border-radius: 4px; color: var(--text); }
+.cb { display: inline-block; min-width: 62px; font-weight: 600; }
+.cb.ok { color: var(--green); }
+.cb.no { color: var(--red); }
+.callout-foot { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #3a3220; font-size: 12px; }
+.callout-foot b { color: var(--text); }
+
+/* ---------- 汇总栏右侧按钮组 ---------- */
+.sum-right { display: flex; gap: 8px; flex-shrink: 0; }
+.ghost.danger { color: var(--red); border-color: #4a1f1f; }
+.ghost.danger:hover { background: #1e0f12; }
+
+/* ---------- 结果卡头部：时间戳与删除 ---------- */
+.ts { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: .2px; }
+.del {
+  margin-left: auto;
+  background: transparent; border: 1px solid transparent;
+  color: var(--muted); font-size: 13px; line-height: 1;
+  padding: 4px 8px; border-radius: 6px; cursor: pointer;
+}
+.del:hover { color: var(--red); border-color: #4a1f1f; background: #1e0f12; }

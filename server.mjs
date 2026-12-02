@@ -84,8 +84,10 @@ async function handle(req, res) {
 
   if (p === '/api/env' && req.method === 'GET') {
     const proxy = await P.detectSystemProxy();
+    const tun = proxy ? false : await P.detectTun();
     return sendJson(res, 200, {
       systemProxy: proxy,
+      tun,
       clashDefault: 'http://127.0.0.1:9090',
       node: process.version,
       platform: process.platform,
@@ -122,11 +124,18 @@ async function handle(req, res) {
   /* ---------------------------------------------- 单个代理检测 */
   if (p === '/api/check' && req.method === 'POST') {
     const body = await readBody(req);
-    const proxy = body.proxy === undefined ? ((await P.detectSystemProxy()) || '') : body.proxy;
+    const sysProxy = body.proxy === undefined ? await P.detectSystemProxy() : null;
+    const proxy = body.proxy === undefined ? sysProxy || '' : body.proxy;
+    // 没有显式代理时，标注清楚这一跳到底是「系统代理」「TUN 全局」还是「直连」
+    let label = body.label;
+    if (!label && !proxy) {
+      const tun = await P.detectTun();
+      label = tun ? '直连（TUN 全局接管）' : '直连';
+    }
     const result = await P.checkOne(proxy, {
       samples: Math.max(1, Math.min(5, body.samples || 3)),
       gemini: body.gemini !== false,
-      label: body.label,
+      label,
     });
     return sendJson(res, 200, { ok: true, result });
   }

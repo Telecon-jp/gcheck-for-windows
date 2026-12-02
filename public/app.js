@@ -18,8 +18,15 @@ function levelLabel(level) {
   return level === 'pass' ? '✅ 正常' : level === 'warn' ? '⚠️ 被标记' : '❌ 不通';
 }
 
+function fmtTime(ms) {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 function renderResult(r) {
   results.push(r);
+  if (!r.ts) r.ts = Date.now();
   const el = document.createElement('div');
   el.className = 'result ' + r.level;
 
@@ -45,7 +52,9 @@ function renderResult(r) {
     <div class="res-head">
       <span class="badge ${r.level}">${levelLabel(r.level)}</span>
       <span class="name">${esc(r.label)}</span>
+      <span class="ts" title="本机时间（${fmtTime(r.ts)}）">🕒 ${fmtTime(r.ts)}</span>
       <span class="hint" style="margin:0">${r.elapsed.toFixed(1)}s</span>
+      <button class="del" title="删除这条测试记录">✕</button>
     </div>
     <dl class="kv">
       <dt>出口 IP</dt><dd>${esc(ip)} ${geo !== '未知' ? '· ' + esc(geo) : ''}</dd>
@@ -55,12 +64,40 @@ function renderResult(r) {
       <dt>Gemini 页面</dt><dd>${esc(geminiLine)}</dd>
       <dt>结论</dt><dd>${esc(r.verdict)}</dd>
     </dl>`;
+  el.querySelector('.del').addEventListener('click', () => removeResult(r, el));
   $('results').prepend(el);
   updateSummary();
 }
 
+function removeResult(r, el) {
+  const i = results.indexOf(r);
+  if (i >= 0) results.splice(i, 1);
+  if (el) el.remove();
+  if (!results.length) {
+    $('summary').hidden = true;
+    $('sumText').innerHTML = '';
+  } else {
+    updateSummary();
+  }
+}
+
+function clearResults() {
+  if (!results.length) return toast('还没有记录');
+  const n = results.length;
+  results.length = 0;
+  $('results').innerHTML = '';
+  $('summary').hidden = true;
+  $('sumText').innerHTML = '';
+  const bar = $('progress');
+  if (bar) bar.style.width = '0%';
+  toast(`已删除 ${n} 条测试记录`);
+}
+
 function updateSummary() {
-  if (!results.length) return;
+  if (!results.length) {
+    $('summary').hidden = true;
+    return;
+  }
   const pass = results.filter((r) => r.level === 'pass').length;
   const warn = results.filter((r) => r.level === 'warn').length;
   const fail = results.filter((r) => r.level === 'fail').length;
@@ -113,6 +150,10 @@ async function init() {
       pill.textContent = '系统代理：' + systemProxy;
       pill.className = 'pill ok';
       $('proxyInput').placeholder = '留空 = 使用系统代理 ' + systemProxy;
+    } else if (env.tun) {
+      pill.textContent = 'TUN 模式：全局接管（未设系统代理）';
+      pill.className = 'pill ok';
+      $('proxyInput').placeholder = '留空 = 走 TUN 全局代理，不填代理地址也能测';
     } else {
       pill.textContent = '未检测到系统代理（可手动填写或自动发现）';
       pill.className = 'pill warn';
@@ -423,8 +464,9 @@ async function sweep() {
 
 function exportCsv() {
   if (!results.length) return toast('还没有结果');
-  const head = ['节点', '出口IP', 'IP库国家', 'IP库城市', 'Google判定', '跳hk次数', '采样数', '结论', '等级'];
+  const head = ['测试时间', '节点', '出口IP', 'IP库国家', 'IP库城市', 'Google判定', '跳hk次数', '采样数', '结论', '等级'];
   const rows = results.map((r) => [
+    fmtTime(r.ts || Date.now()),
     r.label,
     r.ip?.ip || '',
     r.ipCountry,
@@ -454,6 +496,7 @@ $('btnAutoCtrl').addEventListener('click', autoCtrl);
 $('btnGroups').addEventListener('click', loadGroups);
 $('btnSweep').addEventListener('click', sweep);
 $('btnCsv').addEventListener('click', exportCsv);
+$('btnClear').addEventListener('click', clearResults);
 $('proxyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doCheck(); });
 
 init();
