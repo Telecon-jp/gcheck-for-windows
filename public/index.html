@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gcheck · 节点体检</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">G</div>
+    <div>
+      <h1>gcheck</h1>
+      <p>Google 视角的节点体检</p>
+    </div>
+  </div>
+  <div class="env"><span class="pill" id="envPill">正在读取系统代理…</span></div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="card-head">
+      <h2><span class="step">0</span>发现客户端 <span class="tag">只读</span></h2>
+      <button class="ghost" id="btnFindClient">扫描本机</button>
+    </div>
+    <div id="findOut" class="find-out">
+      <p class="hint" style="margin:0">点「扫描本机」：自动查找正在运行的代理客户端、安装位置、配置文件，以及控制接口有没有开。不写文件、不杀进程、不改配置。</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2><span class="step">1</span>检测代理</h2>
+      <button class="primary" id="btnCheck">检测当前代理</button>
+    </div>
+    <div class="row">
+      <label>代理地址</label>
+      <input id="proxyInput" placeholder="留空 = 自动读取 Windows 系统代理，例如 http://127.0.0.1:7877">
+    </div>
+    <div class="row opts">
+      <label class="check"><input type="checkbox" id="optGemini" checked> 同时检测 Gemini 页面</label>
+      <label class="check">采样次数 <input type="number" id="optSamples" min="1" max="5" value="3" class="num"></label>
+      <button class="ghost small" id="btnDiscover">自动发现本机代理</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <p class="hint" id="hintCheck">不依赖任何特定客户端：Clash、Clash Verge、Mihomo、sing-box、V2RayN、Shadowrocket… 只要本地有代理端口就能测。</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2><span class="step">2</span>批量检测</h2>
+      <button class="ghost" id="btnBatch">开始批量</button>
+    </div>
+    <div class="row">
+      <label style="align-self:flex-start;padding-top:8px">代理列表</label>
+      <textarea id="batchList" rows="3" placeholder="每行一个，例如：&#10;http://127.0.0.1:7877&#10;socks5://127.0.0.1:7891&#10;http://127.0.0.1:10809"></textarea>
+    </div>
+    <p class="hint">适用于任何客户端：把它们的本地监听端口逐行填进来即可。不需要控制接口，也不会切换任何节点。批量使用快速模式（1 次采样、不测 Gemini）。</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2><span class="step">3</span>遍历分组节点 <span class="tag">可选</span></h2>
+      <button class="ghost" id="btnSweep">开始遍历</button>
+    </div>
+    <div class="grid3">
+      <div class="row"><label>控制地址</label><input id="clashBase" value="http://127.0.0.1:9090"></div>
+      <div class="row"><label>分组</label><select id="clashGroup"><option value="">先点「读取分组」</option></select></div>
+      <div class="row"><label>混合端口</label><input id="mixedPort" value="7877" class="num"></div>
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="alsoLeak"> 同时切换「🐟 漏网之鱼」以测真实出口</label>
+      <label style="margin-left:14px">采样次数</label><input id="sweepSamples" value="1" class="num">
+    </div>
+    <p class="hint">
+      为什么需要这个开关：<code>www.google.com</code> 走「🌐 Google」组，但 <code>ipinfo.io</code> 落在兜底规则、走的是「🐟 漏网之鱼」。
+      不联动切它，出口 IP 就会永远显示同一个值。开启后遍历期间其它流量也会短暂切到被测节点，结束自动还原。
+    </p>
+    <div class="row">
+      <button class="ghost small" id="btnAutoCtrl">自动探测控制接口</button>
+      <button class="ghost small" id="btnGroups">读取分组</button>
+      <span class="hint" id="hintClash">仅 Clash 系客户端支持（Clash / Mihomo / Clash Verge / sing-box 的 clash_api）。没开控制接口也不影响上面两种检测。</span>
+    </div>
+    <div class="bar"><div id="progress"></div></div>
+  </section>
+
+  <section class="summary" id="summary" hidden>
+    <div class="sum-left"><span id="sumText"></span></div>
+    <button class="ghost small" id="btnCsv">导出 CSV</button>
+  </section>
+
+  <section id="results"></section>
+
+  <section class="card help">
+    <h2>怎么读结果</h2>
+    <ul>
+      <li><b>IP 库归属</b>：ipinfo 认为你在哪，普通 IP 检查看到的就是这个。</li>
+      <li><b>Google 视角</b>：Google 自己的地理判定，才是决定 Gemini 能否用的那一个。</li>
+      <li><b>两者打架</b>：IP 库说美国、Google 说香港 —— 就是这个工具要抓的「被标记节点」。</li>
+      <li><b>跳转证据</b>：302 到 <code>google.com.hk</code> 的完整 URL，可复制去核对。</li>
+      <li><b>Gemini 匿名页</b>：200 只代表未登录页面能打开，不代表登录后可用（账号关联地区另算）。</li>
+    </ul>
+    <p class="hint">命令行退出码：0 = 全部正常；2 = 存在被标记节点；1 = 出错。</p>
+  </section>
+</main>
+
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

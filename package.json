@@ -1,0 +1,18 @@
+{
+  "name": "gcheck",
+  "version": "1.0.0",
+  "description": "Google 视角的节点体检工具 —— 找出「IP 库说没事、Google 却标记了」的节点",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "gcheck": "bin/gcheck.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "cli": "node bin/gcheck.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
