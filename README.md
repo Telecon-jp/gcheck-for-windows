@@ -1,57 +1,116 @@
-# gcheck · Google 视角的节点体检
+# gcheck
 
-> 普通 IP 检查告诉你「这个 IP 归属地是哪里」；
-> gcheck 告诉你「**Google 认为你在哪里**」。
-> 两者经常打架 —— 那正是 Gemini 用不了的真正原因。
+> 从 **Google 的视角**体检你的代理节点。
+
+普通的 IP 检查告诉你「这个 IP 归属地是哪里」；gcheck 告诉你「**Google 认为你在哪里**」。这两件事经常不一致——而那正是 Gemini 打不开、Google 账号地区被判错、改区申请被拒的真正原因。
 
 ```
-ipinfo 说：美国 / 洛杉矶        ✅ 看起来没问题
-Google 说：香港                 ❌ 302 跳 google.com.hk
-                                → Gemini 拒绝服务
-                                → 改区申请被判「资料不一致」
+ipinfo 说： 美国 / 洛杉矶          ✅ 看起来没问题
+Google 说： 香港                   ❌ 302 跳 google.com.hk
+                                      → Gemini 拒绝服务
+                                      → 改区申请被判「资料不一致」
 ```
 
-## 不绑定任何客户端
+![界面截图](docs/screenshot.png)
 
-| 你的客户端 | 怎么用 |
-|---|---|
-| Clash / Mihomo / Clash Verge / FlClash | 三种模式都能用，可用「自动探测控制接口」遍历全组 |
-| sing-box（开了 clash_api） | 同上 |
-| V2RayN / Xray / v2rayNG | 用「批量检测」，填本地端口（如 10809、10808） |
-| Shadowrocket / Quantumult X / Surge | 把局域网地址 `http://电脑IP:端口` 填进「检测代理」 |
-| Windows 系统代理模式 | 留空即可，自动读取注册表 |
-| TUN / 全局模式 | 用「自动发现本机代理」扫出端口，勾选后直接测 |
+---
 
-**核心检测完全不需要控制接口**，只有「遍历分组」这一个可选功能依赖 Clash 系 API。
+## 它解决什么问题
+
+你可能遇到过这些情况：
+
+- 机场标着「美国 IEPL」，`ipinfo.io` 显示洛杉矶，但 Gemini 说「你所在地区不支持」
+- 换了好几个节点，每个都「延迟 80ms」，但没有一个能用 Gemini
+- 想改 Google 账号地区，却不知道该用哪个节点提交申请
+- 自己搭建/购买了一堆节点，不知道哪个真的干净
+
+gcheck 用一个可验证的判据回答：**Google 到底把这条出口当成什么地区。**
+
+---
 
 ## 快速开始
 
-双击 `start.cmd`，浏览器自动打开 `http://127.0.0.1:7888`。
+### 环境要求
 
-或：
+| 依赖 | 说明 |
+|---|---|
+| Windows 10/11 | 目前仅支持 Windows（依赖 `reg`、`netstat`、`tasklist`） |
+| Node.js ≥ 18 | 用 `node -v` 检查 |
+| `curl` | Win10 1803+ 自带，无需安装 |
+| 代理客户端 | 任意：Clash / Mihomo / Clash Verge / FlClash / sing-box / V2RayN 等，甚至手机共享过来的代理 |
 
-```powershell
-cd gcheck-app
+**零第三方依赖，不需要 `npm install`。**
+
+### 网页版（推荐）
+
+```bash
+git clone https://github.com/<your-name>/gcheck.git
+cd gcheck
+```
+
+双击 `start.cmd`，浏览器会自动打开 `http://127.0.0.1:7888`。
+
+或者手动：
+
+```bash
 node server.mjs
 ```
 
-零第三方依赖，不需要 `npm install`。
+### 命令行
 
-## 三种用法
+```bash
+node bin/gcheck.mjs                                    # 自动读取 Windows 系统代理
+node bin/gcheck.mjs --proxy http://127.0.0.1:7877
+node bin/gcheck.mjs --proxy-file list.txt              # 一行一个，批量测
+node bin/gcheck.mjs --clash http://127.0.0.1:9090 --group "🌐 Google"
+node bin/gcheck.mjs --json                             # 机器可读输出
+```
+
+退出码：`0` 全部正常 · `2` 存在被 Google 标记的节点 · `1` 出错。
+
+---
+
+## 判据
+
+不带 Cookie、不带 `Accept-Language`，向 `https://www.google.com/` 连续发 N 次请求：
+
+| 响应 | Google 认为你在 |
+|---|---|
+| `200` 停在 `www.google.com` | 美国 / 全球区 ✅ |
+| `302` → `www.google.com.hk` | 香港 / 中国 ⚠️ |
+| 超时 / `000` | 节点不通或超时 ❌ |
+
+同时抓取：出口 IP、第三方 IP 库归属地、`gemini.google.com/app` 的状态码 / 耗时 / 体积 / 拦截关键字。
+
+### 为什么要采样多次
+
+Google 的 `.hk` 跳转**本身就有抖动**。实测同一个 IP 连发 5 次，可能出现 `1 × 200 + 4 × 302`。因此：
+
+- 快速筛：采样 1 次（默认，快）
+- 最终确认：采样 3 次，看「跳 hk 次数 / 采样数」
+
+程序会把每一档都列出来，而不是只给一个布尔值。
+
+---
+
+## 四种用法
 
 ### 0. 发现客户端与控制接口（只读）
-点「扫描本机」，程序会自己找出：正在运行的代理客户端、它的 exe 路径、配置文件位置，以及控制接口开没开。**不写文件、不杀进程、不改配置。**
 
-发现链是这样的（不依赖任何固定路径）：
+点「扫描本机」，自动找出：正在运行的代理客户端、它的 exe 路径、配置文件位置、控制接口开没开。
+
+**不写文件、不杀进程、不改配置。**
+
+发现链如下（**不依赖任何固定路径**，换用户名、换安装盘、换客户端都能工作）：
 
 ```
-运行中的进程（按名字模糊匹配 clash/mihomo/verge/sing-box/v2ray…）
-        ↓ 查进程的 Path（系统给出，绝对准确）
+运行中的进程（按名字模糊匹配 clash / mihomo / verge / sing-box / v2ray …）
+        ↓ 查进程 Path（系统给出，绝对准确）
 exe 真实路径
-        ↓ 从 exe 目录推导 + %APPDATA%/%LOCALAPPDATA% 候选
+        ↓ 从 exe 目录推导 + %APPDATA% / %LOCALAPPDATA% 候选
 候选数据目录
         ↓ 读文件内容，认 external-controller / mixed-port / proxies 这些键
-配置文件（可能是多份：主配置、订阅 profile、prefs）
+配置文件（可能有多份：主配置、订阅 profile、prefs）
         ↓ 逐个端口试 /version
 控制接口是否真的在监听
 ```
@@ -59,89 +118,188 @@ exe 真实路径
 四种结论：`已在运行` / `配置写了但没监听` / `客户端没开` / `没找到配置文件`。
 
 ### 1. 检测单个代理
+
 留空 → 自动读 Windows 系统代理；也可手动填 `http://127.0.0.1:7877`。
-点「自动发现本机代理」会扫描本机所有监听端口，把像代理的挑出来做成可点击的标签。
+
+点「自动发现本机代理」会扫描本机监听端口，把像代理的挑出来做成可点击的标签（支持 TUN 模式、V2RayN 等不写系统代理的客户端）。
 
 ### 2. 批量检测
-一行一个代理，任意协议前缀（http / socks5），逐个跑完出表。
+
+一行一个代理，任意协议前缀（`http://` / `socks5://`），逐个跑完出表。
+
 **不切换任何节点、不需要任何 API**，所以任何客户端都适用。
 
 ### 3. 遍历分组节点（可选）
-点「自动探测控制接口」，找到后读取分组，一键把组内每个节点切过去测一遍，结束自动还原原节点。
 
-**出口 IP 为什么会一直是同一个？** 因为 `www.google.com` 和 `ipinfo.io` 走的是**两条不同的链路**：
+读取 Clash 系分组，把组内每个节点切过去测一遍，结束自动还原。
+
+需要客户端开放 Clash 兼容的控制接口：
+
+| 客户端 | 怎么开 |
+|---|---|
+| Clash / Mihomo | 设置 → 外部控制 / External Controller → `127.0.0.1:9090` |
+| Clash Verge / FlClash | 设置 → 外部控制，同上 |
+| sing-box | `experimental.clash_api.external_controller = "127.0.0.1:9090"` |
+| 其余客户端 | 不支持此功能，用上面两种方式即可 |
+
+> 很多客户端的这个开关藏在**高级/开发者设置**里，甚至界面上根本没有入口（只能改配置文件）。开不出来也没关系——前两种模式完全不依赖它。
+
+---
+
+## 遍历时的两个坑
+
+这两个坑我们都踩过，写进代码了。
+
+### 坑 1：出口 IP 永远显示同一个值
+
+因为 `www.google.com` 和 `ipinfo.io` 走的是**两条不同的链路**：
 
 ```
 www.google.com  → 规则 DomainKeyword:google  →  🌐 Google 组（正在被测的）
-ipinfo.io       → 兜底 Match                →  🐟 漏网之鱼  →  🦄 独角兽
+ipinfo.io       → 兜底规则 Match             →  🐟 漏网之鱼  →  🦄 独角兽
 ```
 
-只切「🌐 Google」时，ipinfo 那条链路纹丝不动，所以出口 IP 列永远是同一个值。
-勾上「同时切换『🐟 漏网之鱼』」后，两个组一起切，出口 IP 才会跟着节点变（遍历期间其它流量也会短暂走被测节点，结束自动还原）。
+只切「🌐 Google」时，「🐟 漏网之鱼」纹丝不动，出口 IP 自然不变。
 
-需要客户端开放 Clash 兼容的控制接口：
-- Clash / Mihomo：设置 → 外部控制 → `127.0.0.1:9090`
-- sing-box：`experimental.clash_api.external_controller = "127.0.0.1:9090"`
-- 其余客户端不支持此功能，用上面两种方式即可
+**解法**：勾上「同时切换『🐟 漏网之鱼』以测真实出口」，两个组一起切，结束一起还原。
 
-## 命令行
+> 副作用：遍历期间其它流量也会短暂走到被测节点。每个节点约 2 秒。
 
-```powershell
-node bin/gcheck.mjs                                   # 自动读系统代理
-node bin/gcheck.mjs --proxy http://127.0.0.1:7877
-node bin/gcheck.mjs --proxy-file list.txt             # 批量
-node bin/gcheck.mjs --clash http://127.0.0.1:9090 --group "🌐 Google"
-node bin/gcheck.mjs --json                            # 机器可读
-```
+### 坑 2：单次采样会误判
 
-退出码：`0` 全部正常 · `2` 存在被标记节点 · `1` 出错。
+见上文「为什么要采样多次」。遍历默认 1 次是为了速度，最终确认建议 3 次。
 
-## 判据
+---
 
-不带 Cookie、不带 `Accept-Language`，向 `https://www.google.com/` 连发 N 次：
+## 工作原理
 
-| 响应 | Google 认为你在 |
+### 探测层：为什么用 `curl.exe` 而不是 `fetch`
+
+Node 内置的 `fetch` / `undici` **不支持 `http://` 代理和 `socks5` 代理**（要自己写 dispatcher，还容易踩 TLS 的坑）。而 `curl` 原生支持全部代理协议、超时、重定向控制，且 Windows 自带。
+
+所以所有探测请求都通过 `child_process.execFile('curl.exe', …)` 发出——这也是为什么这个工具能同时支持 HTTP 代理、SOCKS5 代理、TUN 模式。
+
+### 为什么叫「Google 视角」
+
+Google 的 `.hk` 跳转是**请求级的 IP 地理判定**，和你的账号无关：同一个账号，换个出口 IP，结果就变。
+
+这也意味着：**不跳 `.hk` ≠ 一定能用 Gemini**。账号关联地区是另一套机制（见 FAQ）。
+
+---
+
+## 隐私与安全
+
+| 项 | 现状 |
 |---|---|
-| `200` 停在 `www.google.com` | 美国 / 全球区 ✅ |
-| `302` → `www.google.com.hk` | 香港 / 中国 ⚠️ |
-| 超时 / `000` | 节点不通 ❌ |
+| 数据收集 | **无**。没有遥测、没有统计、没有外部上报 |
+| 网络监听 | 只监听 `127.0.0.1`，局域网内其它设备访问不到 |
+| 发出的请求 | 仅 `www.google.com`、`ipinfo.io`，勾选后加 `gemini.google.com/app` |
+| Cookie | 一律不带，每次都是匿名会话 |
+| 发现功能 | 纯只读，不写配置、不杀进程 |
+| 遍历功能 | **有副作用**（会切换节点），需手动勾选且结束自动还原 |
 
-同时抓取出口 IP、第三方归属地、`gemini.google.com/app` 的状态/耗时/体积/拦截关键字。
+### 会不会被 Google 标记为危险账号？
 
-## 目录结构
+不会。匿名、无 Cookie、不登录——Google 无法把这些请求关联到你的账号。
 
-```
-gcheck-app/
-├─ start.cmd              双击启动（Windows）
-├─ server.mjs             本地 Web 服务 + API
-├─ lib/probe.mjs          探测引擎（网页版与 CLI 共用）
-├─ lib/discover.mjs       客户端/配置/控制接口发现（只读）
-├─ bin/gcheck.mjs         命令行入口
-├─ public/                网页界面
-│  ├─ index.html
-│  ├─ style.css
-│  └─ app.js
-├─ package.json
-└─ README.md
-```
+真正可能受影响的是**节点 IP 可能被限流**：一次全组遍历约 76 个请求，平均每个出口 IP 只有 2 次，比正常打开一次浏览器还少。但如果你反复遍历同一个组、或把采样开到 5，可能触发验证页，导致「假死」污染结果。
 
-## API（可二次开发）
+建议：日常用采样 1，选定节点后再单独复核。
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/env` | 系统代理与运行环境 |
-| GET | `/api/discover` | 扫描本机监听端口，挑出疑似代理 |
-| GET | `/api/discover-client` | 只读发现：客户端进程、配置文件、控制接口状态 |
-| POST | `/api/check` | 检测单个代理 `{proxy,samples,gemini}` |
-| POST | `/api/batch` | 批量检测，返回 NDJSON 流 |
-| POST | `/api/find-controller` | 自动探测 Clash 系控制接口 |
-| POST | `/api/groups` | 列出分组 `{base,secret}` |
-| POST | `/api/sweep` | 遍历分组，返回 NDJSON 流 |
+---
 
 ## 已知局限
 
 - 不跳 `.hk` ≠ 登录后 Gemini 一定能用（还看账号关联地区）
 - `gemini.google.com/app` 返回 200 只是**匿名页**可访问
 - 机房 IP 容易被 Google 判成香港/中国；家宽 IP 通过率更高
-- 测的是代理出口；浏览器若装了代理类扩展（VeePN 等）会覆盖系统代理
-- 仅支持 Windows（依赖 `reg`、`netstat`、`tasklist`、`curl.exe`）
+- 测的是代理出口；浏览器若装了代理类扩展（VeePN 等）会覆盖系统代理，测出来的不是浏览器真实出口
+- 仅支持 Windows
+- 只支持 Clash 系控制接口（Mihomo / sing-box 的 clash_api），其它客户端只能用批量模式
+
+---
+
+## FAQ
+
+**Q：「跳 hk」是什么意思？**
+
+Google 会根据请求来源 IP 决定给你哪个地区版本。中国大陆、香港、澳门的 IP 会被 302 重定向到 `www.google.com.hk`，并带上 `hl=zh-CN&pref=hkredirect` 参数。这是 Google 把你当香港/中国区的直接证据。
+
+**Q：我的账号地区已经是美国了，为什么还用不了 Gemini？**
+
+三条链路要同时对：① 出口 IP 不在受限地区（本工具负责这个）② 账号关联地区在支持范围内（`policies.google.com/terms` 可以看）③ 桌面端/浏览器没有绕过代理。三者缺一不可。
+
+**Q：能测 socks5 吗？**
+
+可以，`--proxy socks5://127.0.0.1:1080` 或批量列表里直接写。
+
+**Q：支持 macOS / Linux 吗？**
+
+暂不支持。发现功能依赖 `reg` / `netstat` / `tasklist`。欢迎 PR——把这三个命令抽象成平台适配层即可。
+
+**Q：为什么不打包成 exe？**
+
+依赖 Node 是刻意的取舍：代码可以审计（安全工具的底线）、不需要信任第三方二进制、改起来方便。如果你需要单文件分发，可以用 `pkg` 或 `node --experimental-sea-config` 自行打包。
+
+---
+
+## 开发
+
+### 目录结构
+
+```
+gcheck/
+├─ start.cmd              双击启动（Windows）
+├─ server.mjs             本地 Web 服务 + API
+├─ lib/
+│  ├─ probe.mjs           探测引擎（网页版与 CLI 共用）
+│  └─ discover.mjs        客户端/配置/控制接口发现（只读）
+├─ bin/gcheck.mjs         命令行入口
+├─ public/                网页界面（原生 HTML/CSS/JS，无框架无构建）
+└─ docs/screenshot.png
+```
+
+### API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/env` | 系统代理与运行环境 |
+| GET | `/api/discover` | 扫描本机监听端口，挑出疑似代理 |
+| GET | `/api/discover-client` | 只读发现：客户端进程、配置文件、控制接口状态 |
+| POST | `/api/check` | 检测单个代理 `{proxy, samples, gemini}` |
+| POST | `/api/batch` | 批量检测，返回 NDJSON 流 |
+| POST | `/api/find-controller` | 自动探测 Clash 系控制接口 |
+| POST | `/api/groups` | 列出分组 `{base, secret}` |
+| POST | `/api/sweep` | 遍历分组，返回 NDJSON 流 |
+
+流式接口用 NDJSON（一行一个 JSON），前端边收边渲染。
+
+### 加一个新客户端适配器
+
+`lib/discover.mjs` 里现在是通用发现逻辑（进程名正则 + 内容签名），大部分客户端不需要改代码就能认出来。只有当某个客户端把配置存在**非文件**位置（比如数据库、注册表）时，才需要加专用适配器。
+
+---
+
+## 许可
+
+[MIT](LICENSE)
+
+## 免责声明
+
+本项目与 Google、Clash、Mihomo 及各代理服务商均无关联。仅供个人检测自己的网络环境使用。使用者需自行遵守所在地区法律法规及服务条款。
+
+---
+
+<details>
+<summary>English summary</summary>
+
+**gcheck** checks your proxy exits the way **Google** sees them, not the way IP databases do.
+
+Many nodes advertise "US / Los Angeles" and still get redirected to `google.com.hk` — which breaks Gemini and gets region-change requests rejected. gcheck probes `www.google.com` without cookies and reports whether Google treats your exit as US/global or as Hong Kong/China.
+
+- Zero dependencies, Node.js ≥ 18, Windows only
+- Works with any client: Clash/Mihomo, sing-box, V2RayN, or a phone hotspot proxy
+- Three modes: single proxy, batch list, or full Clash-group sweep (restores your original node)
+- Read-only client discovery: finds the running client, its config files and control endpoint without touching anything
+
+</details>

@@ -1,12 +1,20 @@
 {
   "name": "gcheck",
   "version": "1.0.0",
-  "description": "Google 视角的节点体检工具 —— 找出「IP 库说没事、Google 却标记了」的节点",
+  "description": "从 Google 的视角体检代理节点：找出「IP 库看着没问题、Google 却把你当香港/中国」的节点",
   "type": "module",
-  "private": true,
   "bin": {
     "gcheck": "bin/gcheck.mjs"
   },
+  "files": [
+    "bin",
+    "lib",
+    "public",
+    "server.mjs",
+    "start.cmd",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "start": "node server.mjs",
     "cli": "node bin/gcheck.mjs"
@@ -14,5 +22,17 @@
   "engines": {
     "node": ">=18"
   },
+  "keywords": [
+    "gemini",
+    "google",
+    "clash",
+    "mihomo",
+    "sing-box",
+    "v2ray",
+    "proxy",
+    "vpn",
+    "geo-restriction",
+    "ip-check"
+  ],
   "license": "MIT"
 }
