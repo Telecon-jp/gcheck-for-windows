@@ -1,5 +1,5 @@
 /**
- * server.mjs —— gcheck 桌面版（本地 Web 服务）
+ * server.mjs —— gcheck for Windows（本地 Web 服务）
  * 启动后浏览器打开 http://127.0.0.1:7888
  */
 import http from 'node:http';
@@ -305,7 +305,7 @@ async function start() {
     });
     if (ok) {
       actualPort = port;
-      console.log(`\n  gcheck 已在运行：http://127.0.0.1:${port}\n  按 Ctrl+C 停止\n`);
+      console.log(`\n  gcheck for Windows 已在运行：http://127.0.0.1:${port}\n  按 Ctrl+C 停止\n`);
       openBrowser(`http://127.0.0.1:${port}`);
       return;
     }

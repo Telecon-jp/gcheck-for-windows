@@ -1,4 +1,4 @@
-# gcheck
+# gcheck for Windows
 
 > 从 **Google 的视角**体检你的代理节点。
 

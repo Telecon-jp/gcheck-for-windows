@@ -1,7 +1,7 @@
 {
-  "name": "gcheck",
+  "name": "gcheck-for-windows",
   "version": "1.0.0",
-  "description": "从 Google 的视角体检代理节点：找出「IP 库看着没问题、Google 却把你当香港/中国」的节点",
+  "description": "从 Google 的视角体检代理节点：判断出口被 Google 当成美国还是香港/中国",
   "type": "module",
   "bin": {
     "gcheck": "bin/gcheck.mjs"
