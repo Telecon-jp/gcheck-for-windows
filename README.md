@@ -11,7 +11,20 @@ Google 说： 香港                   ❌ 302 跳 google.com.hk
                                       → 改区申请被判「资料不一致」
 ```
 
-![界面截图](docs/screenshot.png)
+![界面截图](docs/promo-hero.png)
+
+<details>
+<summary>展开看检测结果与遍历结果</summary>
+
+单个节点检测：出口 IP、IP 库归属、Google 视角、Gemini 页面四层证据并排。
+
+![检测结果](docs/promo-detect.png)
+
+遍历分组节点：一次跑完整个分组，直接标出哪些节点被 Google 当成香港/中国。
+
+![遍历结果](docs/promo-sweep.png)
+
+</details>
 
 ---
 
@@ -256,7 +269,9 @@ gcheck/
 │  └─ discover.mjs        客户端/配置/控制接口发现（只读）
 ├─ bin/gcheck.mjs         命令行入口
 ├─ public/                网页界面（原生 HTML/CSS/JS，无框架无构建）
-└─ docs/screenshot.png
+├─ docs/promo-hero.png
+│  ├─ docs/promo-detect.png
+│  └─ docs/promo-sweep.png
 ```
 
 ### API
