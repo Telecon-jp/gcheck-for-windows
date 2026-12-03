@@ -81,14 +81,19 @@
     <div class="grid3">
       <div class="row"><label>控制地址</label><input id="clashBase" value="http://127.0.0.1:9090"></div>
       <div class="row"><label>分组</label><select id="clashGroup"><option value="">先点「读取分组」</option></select></div>
-      <div class="row"><label>混合端口</label><input id="mixedPort" value="7877" class="num"></div>
+      <div class="row"><label>混合端口</label><input id="mixedPort" placeholder="自动读取" class="num"></div>
     </div>
     <div class="row">
-      <label class="check"><input type="checkbox" id="alsoLeak"> 同时切换「🐟 漏网之鱼」以测真实出口</label>
+      <label>密钥 secret</label><input id="clashSecret" placeholder="留空 = 没设密钥（Clash Verge 常会自动生成一个）">
+      <span class="hint" style="margin:0">填在同一个接口的 <code>secret</code> 上</span>
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="alsoLeak" checked> 同时切换兜底分组</label>
+      <select id="leakGroup" style="max-width:300px"><option value="">（读取分组后自动识别）</option></select>
       <label style="margin-left:14px">采样次数</label><input id="sweepSamples" value="1" class="num">
     </div>
     <p class="hint">
-      为什么需要这个开关：<code>www.google.com</code> 走「🌐 Google」组，但 <code>ipinfo.io</code> 落在兜底规则、走的是「🐟 漏网之鱼」。
+      为什么需要这个开关：<code>www.google.com</code> 走「🌐 Google」组，但 <code>ipinfo.io</code> 落在兜底规则、走的是兜底分组（常见叫「🐟 漏网之鱼 / ♻️ 兜底 / Final」）。
       不联动切它，出口 IP 就会永远显示同一个值。开启后遍历期间其它流量也会短暂切到被测节点，结束自动还原。
     </p>
     <div class="row">

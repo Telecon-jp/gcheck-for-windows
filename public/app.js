@@ -58,6 +58,7 @@ function renderResult(r) {
     </div>
     <dl class="kv">
       <dt>出口 IP</dt><dd>${esc(ip)} ${geo !== '未知' ? '· ' + esc(geo) : ''}</dd>
+      ${r.exitMeasured === false ? '<dt>说明</dt><dd class="dim">本次没切到兜底分组，这一行「出口 IP」是原链路的，不代表该节点的真实出口</dd>' : ''}
       <dt>IP 库归属</dt><dd>${esc(r.ipCountry)}${r.ip && r.ip.region ? ' / ' + esc(r.ip.region) : ''}</dd>
       <dt>Google 视角</dt><dd class="${mism ? 'mismatch' : r.level === 'pass' ? 'ok' : 'bad'}">${esc(r.googleSay)} ${esc(hkLine)}</dd>
       ${r.googlePath ? `<dt>Google 出口</dt><dd>${esc(r.googlePath.node)} <span class="dim">（分组「${esc(r.googlePath.group)}」，可能和你手选的节点不是同一个）</span></dd>` : ''}
@@ -397,15 +398,32 @@ async function loadGroups() {
   btn.textContent = '读取中…';
   try {
     const base = $('clashBase').value.trim();
-    const r = await api('/api/groups', { base });
+    const secret = $('clashSecret').value.trim();
+    const r = await api('/api/groups', { base, secret });
     if (!r.ok) throw new Error(r.error || '读取失败');
     const sel = $('clashGroup');
     sel.innerHTML = r.groups
       .map((g) => `<option value="${esc(g.name)}">${esc(g.name)}（${g.count} 个节点，当前 ${esc(g.now)}）</option>`)
       .join('');
-    $('hintClash').textContent = `已读取 ${r.groups.length} 个分组，选一个再点「开始遍历」。`;
     const google = r.groups.find((g) => /google/i.test(g.name));
     if (google) sel.value = google.name;
+
+    // 兜底分组：自动识别并预选，识别不到就留空（服务端会再猜一次）
+    const leakSel = $('leakGroup');
+    leakSel.innerHTML =
+      '<option value="">（不联动，只测 Google 视角）</option>' +
+      r.groups.map((g) => `<option value="${esc(g.name)}">${esc(g.name)}</option>`).join('');
+    if (r.leakGuess) leakSel.value = r.leakGuess;
+
+    // 混合端口：直接用内核报的值，避免别的机器上默认值猜错
+    if (r.mixedPort) $('mixedPort').value = r.mixedPort;
+
+    $('hintClash').textContent =
+      `已读取 ${r.groups.length} 个分组` +
+      (r.leakGuess ? `，兜底分组识别为「${r.leakGuess}」` : '，没找到兜底分组（出口 IP 会重复）') +
+      (r.mixedPort ? `，混合端口 ${r.mixedPort}` : '') +
+      (r.mode ? `，当前模式 ${r.mode}` : '') +
+      '。';
   } catch (e) {
     toast('读取分组失败：' + e.message);
   } finally {
@@ -428,8 +446,10 @@ async function sweep() {
       '/api/sweep',
       {
         base: $('clashBase').value.trim(),
+        secret: $('clashSecret').value.trim(),
         group,
-        mixedPort: parseInt($('mixedPort').value, 10) || 7877,
+        mixedPort: parseInt($('mixedPort').value, 10) || 0,
+        leakGroup: $('leakGroup').value || undefined,
         alsoLeak: $('alsoLeak').checked,
         samples: parseInt($('sweepSamples').value, 10) || 1,
       },

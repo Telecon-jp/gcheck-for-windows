@@ -14,3 +14,9 @@ desktop.ini
 # 本地配置
 .env
 .env.*
+
+# 宣传素材（本地留存，不进仓库）
+/LICENSE.zip
+/gcheck-cover.jpg
+/gcheck-cover.png
+/gcheck-demo.mp4
