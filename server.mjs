@@ -137,6 +137,14 @@ async function handle(req, res) {
       gemini: body.gemini !== false,
       label,
     });
+    // 走系统代理/TUN 时，顺手看下 Clash 把 google 分到了哪个节点（可能和用户手选的不是同一个）
+    if (!proxy) {
+      try {
+        result.googlePath = await P.clashGoogleNode(body.controller || 'http://127.0.0.1:9090');
+      } catch {
+        result.googlePath = null;
+      }
+    }
     return sendJson(res, 200, { ok: true, result });
   }
 

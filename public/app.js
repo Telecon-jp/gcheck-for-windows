@@ -60,6 +60,7 @@ function renderResult(r) {
       <dt>出口 IP</dt><dd>${esc(ip)} ${geo !== '未知' ? '· ' + esc(geo) : ''}</dd>
       <dt>IP 库归属</dt><dd>${esc(r.ipCountry)}${r.ip && r.ip.region ? ' / ' + esc(r.ip.region) : ''}</dd>
       <dt>Google 视角</dt><dd class="${mism ? 'mismatch' : r.level === 'pass' ? 'ok' : 'bad'}">${esc(r.googleSay)} ${esc(hkLine)}</dd>
+      ${r.googlePath ? `<dt>Google 出口</dt><dd>${esc(r.googlePath.node)} <span class="dim">（分组「${esc(r.googlePath.group)}」，可能和你手选的节点不是同一个）</span></dd>` : ''}
       ${loc ? `<dt>跳转证据</dt><dd><code>${esc(loc.slice(0, 160))}</code></dd>` : ''}
       <dt>Gemini 页面</dt><dd>${esc(geminiLine)}</dd>
       <dt>结论</dt><dd>${esc(r.verdict)}</dd>
