@@ -1,4 +1,5 @@
 @echo off
+setlocal
 chcp 65001 >nul
 title gcheck for Windows
 cd /d "%~dp0"
@@ -7,7 +8,7 @@ where node >nul 2>nul
 if errorlevel 1 goto NONODE
 
 echo.
-node server.mjs
+node "%~dp0server.mjs"
 echo.
 echo   服务已停止。
 pause

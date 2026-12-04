@@ -15,8 +15,24 @@ desktop.ini
 .env
 .env.*
 
+# 编辑器 / 临时文件
+.vscode/
+.idea/
+.history/
+*.swp
+*.tmp
+*.bak
+*.old
+*.zip
+
 # 宣传素材（本地留存，不进仓库）
 /LICENSE.zip
 /gcheck-cover.jpg
 /gcheck-cover.png
 /gcheck-demo.mp4
+
+# 文档截图：只保留 README 引用的三张，其余（原始大图、重复图）本地保留
+/docs/*
+!/docs/promo-hero.png
+!/docs/promo-detect.png
+!/docs/promo-sweep.png
