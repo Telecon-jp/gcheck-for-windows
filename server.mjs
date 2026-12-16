@@ -1,5 +1,5 @@
 /**
- * server.mjs —— gcheck for Windows（本地 Web 服务）
+ * server.mjs —— gcheck 跨平台本地 Web 服务（Windows / macOS / Linux）
  * 启动后浏览器打开 http://127.0.0.1:7888
  */
 import http from 'node:http';
@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import * as plat from './lib/platform/index.mjs';
 import * as P from './lib/probe.mjs';
+import * as ctrl from './lib/controller.mjs';
 import { discoverAll } from './lib/discover.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -18,6 +20,7 @@ let actualPort = BASE_PORT;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
@@ -80,17 +83,48 @@ function streamHead(res) {
 
 const ALLOWED_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
-/** 代理地址白名单校验：挡掉奇怪字符串（不是防 SSRF 的完整方案，但能挡住参数注入与明显的坏输入） */
+/** 代理地址白名单校验（兼容 http/https/socks5/socks5h 与 IPv4/域名） */
 function saneProxy(v) {
   if (typeof v !== 'string') return null;
   const s = v.trim();
   if (!s || s.length > 200) return null;
-  if (!/^(https?|socks5h?):\/\/[A-Za-z0-9._\-]+(:\d{1,5})?$/.test(s)) return null;
+  if (!/^(https?|socks5h?):\/\/[A-Za-z0-9._\-:[\]]+(:\d{1,5})?$/.test(s)) return null;
   return s;
 }
 
+/** 控制器地址白名单校验 */
+function saneControllerUrl(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().replace(/\/+$/, '');
+  if (!s || s.length > 200) return null;
+  if (!/^https?:\/\/[A-Za-z0-9._\-:[\]]+(:\d{1,5})?$/.test(s)) return null;
+  return s;
+}
+
+/** 解析当前请求对应的最终代理与默认标签 */
+async function resolveProxyTarget(bodyProxy, customLabel) {
+  if (bodyProxy !== undefined && bodyProxy !== '') {
+    const explicit = saneProxy(bodyProxy);
+    if (!explicit) {
+      return { error: '代理地址格式不对，示例：http://127.0.0.1:7890 或 socks5://127.0.0.1:1080' };
+    }
+    return { proxy: explicit, label: customLabel || explicit };
+  }
+  const sysProxy = await plat.detectSystemProxy();
+  if (sysProxy) {
+    return { proxy: sysProxy, label: customLabel || `系统代理 (${sysProxy})` };
+  }
+  const tun = await plat.detectTun();
+  if (tun?.active) {
+    return {
+      proxy: '',
+      label: customLabel || `当前链路（${tun.brand || 'TUN 全局'}）`,
+    };
+  }
+  return { proxy: '', label: customLabel || '当前直连链路' };
+}
+
 async function handle(req, res) {
-  // 只接受本机 Host：挡住 DNS rebinding（rebinding 会让 Host 变成攻击者的域名）
   const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
   if (!ALLOWED_HOSTS.has(host)) {
     return sendJson(res, 403, { ok: false, error: '只接受本机访问（Host 校验失败）' });
@@ -99,7 +133,6 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1');
   const p = url.pathname;
 
-  // 所有写接口只收 JSON：跨站表单/text/plain 这类「简单请求」会被挡在 415
   if (p.startsWith('/api/') && req.method !== 'GET') {
     const ct = String(req.headers['content-type'] || '');
     if (!ct.includes('application/json')) {
@@ -107,22 +140,26 @@ async function handle(req, res) {
     }
   }
 
+  /* ---------------------------------------------- 运行环境 */
   if (p === '/api/env' && req.method === 'GET') {
-    const proxy = await P.detectSystemProxy();
-    const tun = proxy ? false : await P.detectTun();
+    const [proxy, tun] = await Promise.all([plat.detectSystemProxy(), plat.detectTun()]);
     return sendJson(res, 200, {
       systemProxy: proxy,
       tun,
       clashDefault: 'http://127.0.0.1:9090',
+      surgeDefault: 'http://127.0.0.1:6171',
       node: process.version,
-      platform: process.platform,
+      platform: plat.platform,
+      platformLabel: plat.platformLabel,
     });
   }
 
-  /* ---------------------------------------------- 本地端口发现（客户端无关） */
+  /* ---------------------------------------------- 本地端口发现 */
   if (p === '/api/discover' && req.method === 'GET') {
-    const [proxy, rawPorts] = await Promise.all([P.detectSystemProxy(), P.listeningPorts()]);
-    const ports = rawPorts.filter((r) => r.port !== actualPort);
+    const [proxy, rawPorts] = await Promise.all([plat.detectSystemProxy(), plat.listeningPorts()]);
+    const ports = rawPorts
+      .filter((r) => r.port !== actualPort)
+      .map((r) => ({ ...r, noise: plat.isSystemNoiseProcess(r.process) }));
     const candidates = ports
       .filter((r) => r.known)
       .map((r) => ({ ...r, url: `http://127.0.0.1:${r.port}` }));
@@ -139,39 +176,71 @@ async function handle(req, res) {
     }
   }
 
-  /* ---------------------------------------------- 控制接口自动探测 */
+  /* ---------------------------------------------- 通用环境与隐形泄漏体检 */
+  if (p === '/api/env-check' && req.method === 'POST') {
+    const body = await readBody(req);
+    const target = await resolveProxyTarget(body.proxy);
+    if (target.error) return sendJson(res, 400, { ok: false, error: target.error });
+    const result = await P.checkEnvLeaks(target.proxy);
+    result.label = target.label;
+    return sendJson(res, 200, { ok: true, result });
+  }
+
+  /* ---------------------------------------------- 极轻出口 IP 窥探（Watch Mode 监听切换用） */
+  if (p === '/api/ip-peek' && req.method === 'POST') {
+    const body = await readBody(req);
+    const target = await resolveProxyTarget(body.proxy);
+    if (target.error) return sendJson(res, 400, { ok: false, error: target.error });
+    const px = target.proxy ? ['-x', target.proxy] : [];
+    const r = await P.curl(['-s', ...px, '-m', '6', 'https://www.cloudflare.com/cdn-cgi/trace'], 8000);
+    const tr = r.ok ? P.parseCfTrace(r.out) : null;
+    if (tr?.ip) {
+      return sendJson(res, 200, { ok: true, ip: tr.ip, loc: tr.loc || '', label: target.label });
+    }
+    const ipInfo = await P.probeIp(target.proxy);
+    return sendJson(res, 200, {
+      ok: !!ipInfo.ip,
+      ip: ipInfo.ip || null,
+      loc: ipInfo.country || '',
+      label: target.label,
+    });
+  }
+
+  /* ---------------------------------------------- 控制接口自动探测（Clash + Surge） */
   if (p === '/api/find-controller' && req.method === 'POST') {
     const body = await readBody(req);
-    const hit = await P.findController([], body.secret || '');
+    const hit = await ctrl.findController([], body.secret || '');
     return sendJson(res, 200, { ok: !!hit, controller: hit });
   }
 
-  /* ---------------------------------------------- 单个代理检测 */
+  /* ---------------------------------------------- 单个代理综合体检 */
   if (p === '/api/check' && req.method === 'POST') {
     const body = await readBody(req);
-    let explicit = null;
-    if (body.proxy !== undefined) {
-      explicit = saneProxy(body.proxy);
-      if (!explicit) return sendJson(res, 400, { ok: false, error: '代理地址格式不对，示例：http://127.0.0.1:7890 或 socks5://127.0.0.1:1080' });
-    }
-    const sysProxy = body.proxy === undefined ? await P.detectSystemProxy() : null;
-    const proxy = body.proxy === undefined ? sysProxy || '' : explicit;
-    // 没有显式代理时，标注清楚这一跳到底是「系统代理」「TUN 全局」还是「直连」
-    let label = body.label;
-    if (!label && !proxy) {
-      const tun = await P.detectTun();
-      label = tun ? '直连（TUN 全局接管）' : '直连';
-    }
-    const result = await P.checkOne(proxy, {
-      samples: Math.max(1, Math.min(5, body.samples || 3)),
+    const target = await resolveProxyTarget(body.proxy, body.label);
+    if (target.error) return sendJson(res, 400, { ok: false, error: target.error });
+
+    const result = await P.checkOne(target.proxy, {
+      samples: Math.max(1, Math.min(5, Number(body.samples) || 3)),
       gemini: body.gemini !== false,
-      label,
+      youtube: body.youtube !== false,
+      claude: body.claude !== false,
+      chatgpt: body.chatgpt !== false,
+      deepPage: body.deepPage !== false,
+      ipQuality: body.ipQuality !== false,
+      ipv6: body.ipv6 === true,
+      dns: body.dns === true,
+      label: target.label,
     });
-    // 走系统代理/TUN 时，顺手看下 Clash 把 google 分到了哪个节点（可能和用户手选的不是同一个）
-    if (!proxy) {
+
+    // 未指定独立端口（走系统代理或 TUN）时，顺手查一下控制接口中各 AI 平台的分流路径
+    if (!body.proxy) {
       try {
-        result.googlePath = await P.clashGoogleNode(body.controller || 'http://127.0.0.1:9090');
+        const ctrlBase = saneControllerUrl(body.controller || '') || 'http://127.0.0.1:9090';
+        const paths = await ctrl.detectPlatformPaths(ctrlBase, body.secret || '', body.controllerType || 'auto');
+        result.platformPaths = paths;
+        result.googlePath = paths?.google || null;
       } catch {
+        result.platformPaths = null;
         result.googlePath = null;
       }
     }
@@ -184,7 +253,9 @@ async function handle(req, res) {
     const raw = (body.proxies || []).map((s) => String(s).trim()).filter(Boolean).slice(0, 100);
     const list = raw.map(saneProxy).filter(Boolean);
     const bad = raw.length - list.length;
-    if (!list.length) return sendJson(res, 400, { ok: false, error: '没有可用的代理地址（格式应为 http://127.0.0.1:7890）' });
+    if (!list.length) {
+      return sendJson(res, 400, { ok: false, error: '没有可用的代理地址（格式应为 http://127.0.0.1:7890）' });
+    }
 
     streamHead(res);
     const line = (o) => res.write(JSON.stringify(o) + '\n');
@@ -197,8 +268,13 @@ async function handle(req, res) {
       if (closed) break;
       line({ type: 'progress', index: i, node: list[i] });
       const result = await P.checkOne(list[i], {
-        samples: Math.max(1, Math.min(5, body.samples || 1)),
+        samples: Math.max(1, Math.min(5, Number(body.samples) || 1)),
         gemini: body.gemini === true,
+        youtube: body.youtube === true,
+        claude: body.claude !== false,
+        chatgpt: body.chatgpt !== false,
+        deepPage: false, // 批量模式默认只走极轻 trace，防触发 CF 频控
+        ipQuality: false,
         label: list[i],
       });
       line({ type: 'node', index: i, node: list[i], result });
@@ -208,31 +284,40 @@ async function handle(req, res) {
     return;
   }
 
-  /* ---------------------------------------------- Clash 系分组 */
+  /* ---------------------------------------------- 读取分组（Clash / Surge 统一） */
   if (p === '/api/groups' && req.method === 'POST') {
     const body = await readBody(req);
+    const base = saneControllerUrl(body.base);
+    if (!base) return sendJson(res, 200, { ok: false, error: '控制接口地址格式不正确' });
     try {
-      const groups = await P.clashGroups(body.base, body.secret || '');
-      const cfg = await P.clashConfigs(body.base, body.secret || '');
+      const { type, groups, configs } = await ctrl.listGroups(base, body.secret || '', body.type || 'auto');
       const leak = groups.find((g) => /漏网|兜底|final|其他流量|默认|default|match/i.test(g.name));
       return sendJson(res, 200, {
         ok: true,
-        groups,
+        type,
+        groups: groups.map(({ name, now, count }) => ({ name, now, count })),
         leakGuess: leak ? leak.name : null,
-        mixedPort: (cfg && cfg.mixedPort) || null,
-        mode: cfg ? cfg.mode : null,
+        mixedPort: (configs && configs.mixedPort) || null,
+        mode: configs ? configs.mode : null,
       });
     } catch (e) {
       return sendJson(res, 200, { ok: false, error: e.message });
     }
   }
 
-  /* ---------------------------------------------- 遍历分组 */
+  /* ---------------------------------------------- 遍历分组（Clash / Surge 统一） */
   if (p === '/api/sweep' && req.method === 'POST') {
     const body = await readBody(req);
-    const { base, group, secret = '', delay = 1200 } = body;
+    const base = saneControllerUrl(body.base);
+    if (!base) return sendJson(res, 400, { ok: false, error: '控制接口地址格式不正确' });
+    const { group, secret = '', delay = 1200 } = body;
     const alsoLeak = body.alsoLeak === true;
-    const samples = Math.max(1, Math.min(5, body.samples || 1));
+    const samples = Math.max(1, Math.min(5, Number(body.samples) || 1));
+    const wantClaude = body.claude !== false;
+    const wantChatgpt = body.chatgpt !== false;
+    const wantYoutube = body.youtube === true;
+    const wantGemini = body.gemini === true;
+
     streamHead(res);
     const line = (o) => res.write(JSON.stringify(o) + '\n');
 
@@ -241,58 +326,60 @@ async function handle(req, res) {
     req.on('aborted', () => (closed = true));
     res.on('close', () => (closed = true));
 
+    let ctrlType = body.type || 'auto';
     let target = null;
+    let leakGroup = body.leakGroup || null;
+    let leakOrig = null;
+
     try {
-      const groups = await P.clashGroups(base, secret);
+      const info = await ctrl.listGroups(base, secret, ctrlType);
+      ctrlType = info.type;
+      const groups = info.groups;
       target = groups.find((g) => g.name === group);
       if (!target) {
         line({ type: 'error', message: `找不到分组 ${group}` });
         return res.end();
       }
-      // 混合端口：没显式传就问内核要，避免别人机器上默认 7877 猜错
+
       let mixedPort = Number(body.mixedPort) || 0;
       if (!mixedPort) {
-        const cfg = await P.clashConfigs(base, secret);
-        mixedPort = (cfg && cfg.mixedPort) || 0;
+        mixedPort = (info.configs && info.configs.mixedPort) || 0;
         line({
           type: 'note',
           message: mixedPort
-            ? `混合端口自动识别为 ${mixedPort}`
+            ? `已识别为 ${ctrlType === 'surge' ? 'Surge' : 'Clash'} 控制器，混合端口 ${mixedPort}`
             : '没读到混合端口（可能只开了 TUN），改用当前系统链路实测',
         });
       }
-      // 兜底分组：没指定就按名字猜（漏网/兜底/final/其他/match）
-      let leakGroup = body.leakGroup;
+
       if (!leakGroup) {
         const guess = groups.find((g) => /漏网|兜底|final|其他流量|默认|default|match/i.test(g.name));
         leakGroup = guess ? guess.name : null;
       }
-      const leakExists = !!(leakGroup && groups.some((g) => g.name === leakGroup));
-      const nodes = await nodesOf(base, group, secret);
-      let list = nodes.filter((n) => !/^(DIRECT|REJECT|REJECT-DROP|PASS)$/i.test(n));
+      const leakObj = leakGroup ? groups.find((g) => g.name === leakGroup) : null;
+      let list = (target.all || []).filter((n) => !/^(DIRECT|REJECT|REJECT-DROP|PASS)$/i.test(n));
       const limit = Math.max(0, Math.min(200, Number(body.limit) || 0));
       if (limit > 0) list = list.slice(0, limit);
 
-      let leakOrig = null;
       if (alsoLeak) {
-        if (!leakExists) {
+        if (!leakObj) {
           line({
             type: 'note',
             message: leakGroup
-              ? `你的客户端里没有「${leakGroup}」分组，本次只测 Google 视角（出口 IP 会重复）`
-              : '没找到兜底分组（名字里没有「漏网/兜底/final」），本次只测 Google 视角（出口 IP 会重复）',
+              ? `客户端里没有「${leakGroup}」分组，本次不联动兜底组`
+              : '没找到兜底分组（名字里没有「漏网/兜底/final」），本次不联动兜底组',
           });
+        } else if (leakObj.name === target.name) {
+          leakObj.now && (leakOrig = null);
         } else {
-          try {
-            leakOrig = await groupNow(base, leakGroup, secret);
-            line({ type: 'note', message: `将同时切换「${leakGroup}」以测量节点的真实出口（原值：${leakOrig}）` });
-          } catch {
-            line({ type: 'note', message: `读不到「${leakGroup}」，只测 Google 视角` });
+          leakOrig = leakObj.now || null;
+          if (leakOrig) {
+            line({ type: 'note', message: `将同时切换「${leakGroup}」以测量真实出口（原值：${leakOrig}）` });
           }
         }
       }
 
-      line({ type: 'start', total: list.length, original: target.now });
+      line({ type: 'start', total: list.length, original: target.now, ctrlType });
 
       const proxyUrl = mixedPort ? `http://127.0.0.1:${mixedPort}` : '';
       for (let i = 0; i < list.length; i++) {
@@ -300,38 +387,45 @@ async function handle(req, res) {
         const node = list[i];
         line({ type: 'progress', index: i, node });
         try {
-          await P.clashSwitch(base, group, node, secret);
+          await ctrl.switchNode(base, group, node, secret, ctrlType);
         } catch (e) {
           line({ type: 'node', index: i, node, error: '切换失败：' + e.message });
           continue;
         }
-        let leakOK = false;
-        if (alsoLeak && leakOrig) {
+        let leakOK = leakGroup === target.name;
+        if (alsoLeak && leakOrig && leakGroup !== target.name) {
           try {
-            await P.clashSwitch(base, leakGroup, node, secret);
+            await ctrl.switchNode(base, leakGroup, node, secret, ctrlType);
             leakOK = true;
           } catch {
             leakOK = false;
           }
         }
         await new Promise((r) => setTimeout(r, delay));
-        const result = await P.checkOne(proxyUrl, { samples, gemini: false, label: node });
-        result.exitMeasured = leakOK;
+        const result = await P.checkOne(proxyUrl, {
+          samples,
+          gemini: wantGemini,
+          youtube: wantYoutube,
+          claude: wantClaude,
+          chatgpt: wantChatgpt,
+          deepPage: false, // 遍历模式走轻量 trace，快且不触发风控
+          ipQuality: false,
+          label: node,
+        });
+        result.exitMeasured = alsoLeak ? leakOK : null;
         line({ type: 'node', index: i, node, result });
       }
-
     } catch (e) {
-      try { line({ type: 'error', message: e.message }); } catch {}
+      try { line({ type: 'error', message: e.message }); } catch { /* ignore */ }
     } finally {
-      // 关键：页面被关掉（closed）或中途抛错，也必须还原，否则用户的代理会卡在最后一个被测节点上
       if (target && target.now) {
-        try { await P.clashSwitch(base, group, target.now, secret); } catch {}
+        try { await ctrl.switchNode(base, group, target.now, secret, ctrlType); } catch { /* ignore */ }
       }
-      if (leakOrig && leakGroup) {
-        try { await P.clashSwitch(base, leakGroup, leakOrig, secret); } catch {}
+      if (leakOrig && leakGroup && leakGroup !== group) {
+        try { await ctrl.switchNode(base, leakGroup, leakOrig, secret, ctrlType); } catch { /* ignore */ }
       }
-      if (!closed) { try { line({ type: 'done' }); } catch {} }
-      try { if (!res.writableEnded) res.end(); } catch {}
+      if (!closed) { try { line({ type: 'done' }); } catch { /* ignore */ } }
+      try { if (!res.writableEnded) res.end(); } catch { /* ignore */ }
     }
     return;
   }
@@ -339,28 +433,6 @@ async function handle(req, res) {
   if (p.startsWith('/api/')) return sendJson(res, 404, { ok: false, error: 'no such api' });
 
   return serveStatic(req, res);
-}
-
-async function nodesOf(base, group, secret) {
-  const r = await P.curl([
-    '-s', '-m', '8',
-    ...(secret ? ['-H', `Authorization: Bearer ${secret}`] : []),
-    base.replace(/\/$/, '') + '/proxies',
-  ]);
-  const j = JSON.parse(r.out);
-  return j.proxies[group].all;
-}
-
-async function groupNow(base, group, secret) {
-  const r = await P.curl([
-    '-s', '-m', '8',
-    ...(secret ? ['-H', `Authorization: Bearer ${secret}`] : []),
-    base.replace(/\/$/, '') + '/proxies',
-  ]);
-  const j = JSON.parse(r.out);
-  const g = j.proxies[group];
-  if (!g) throw new Error('no group ' + group);
-  return g.now;
 }
 
 function openBrowser(url) {
@@ -394,7 +466,7 @@ async function start() {
     });
     if (ok) {
       actualPort = port;
-      console.log(`\n  gcheck for Windows 已在运行：http://127.0.0.1:${port}\n  按 Ctrl+C 停止\n`);
+      console.log(`\n  gcheck (${plat.platformLabel}) 已在运行：http://127.0.0.1:${port}\n  按 Ctrl+C 停止\n`);
       openBrowser(`http://127.0.0.1:${port}`);
       return;
     }

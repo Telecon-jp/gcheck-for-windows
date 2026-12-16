@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title gcheck for Windows
+title gcheck
 cd /d "%~dp0"
 
 where node >nul 2>nul
