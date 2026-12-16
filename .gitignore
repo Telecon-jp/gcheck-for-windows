@@ -30,6 +30,11 @@ desktop.ini
 /gcheck-cover.jpg
 /gcheck-cover.png
 /gcheck-demo.mp4
+/gcheck-v2-showreel/
+
+# Python 缓存
+__pycache__/
+*.pyc
 
 # 文档截图：只保留 README 引用的三张，其余（原始大图、重复图）本地保留
 /docs/*
